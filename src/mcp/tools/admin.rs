@@ -16,7 +16,8 @@ use crate::App;
 use crate::util::encode_uri_component;
 
 /// 管理用のツールの名前 (定義は assets/mcp/tools_admin.json)
-pub const TOOLS: [&str; 15] = [
+pub const TOOLS: [&str; 16] = [
+    "server_container_log_issues",
     "crime_buster_status",
     "crime_buster_list_incidents",
     "crime_buster_get_incident",
@@ -44,6 +45,34 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 enum Reply {
     Json(Value),
     Png(Vec<u8>),
+}
+
+/// ログ集計コンポーネント (TORO-LogReader) に 1 回頼む。利用者のトークンは渡さず、
+/// コンポーネントとの共有秘密だけを付ける (auth の introspect の共有秘密と同じ考え方)
+async fn ask_log_reader(app: &App, path_and_query: &str) -> Result<Reply, String> {
+    let Some(base) = app.cfg.log_reader_url.as_deref() else {
+        return Err("ログ集計コンポーネントが設定されていません".into());
+    };
+    let mut request = app
+        .http
+        .request(reqwest::Method::GET, format!("{base}{path_and_query}"))
+        .timeout(DEFAULT_TIMEOUT);
+    if let Some(secret) = app.cfg.log_reader_key.as_deref() {
+        request = request.header("X-Log-Reader-Secret", secret);
+    }
+    let res = request.send().await.map_err(|e| {
+        eprintln!("log-reader: {e}");
+        "ログ集計コンポーネントにつなげません".to_string()
+    })?;
+    let status = res.status();
+    let body: Value = res.json().await.unwrap_or(Value::Null);
+    if status.is_success() {
+        return Ok(Reply::Json(body));
+    }
+    let message = body["error"]
+        .as_str()
+        .unwrap_or("コンポーネントがエラーを返しました");
+    Err(format!("{message} (HTTP {})", status.as_u16()))
 }
 
 /// 事件の ID として安全か (コネクタの URL にそのまま入れるので、区切りや .. を通さない)
@@ -186,6 +215,26 @@ pub async fn call(app: &App, name: &str, args: &Value, who: &Caller<'_>) -> Valu
     let bad_player = || failure("プレイヤー名が正しくありません (英数字と _ . で 32 文字まで)");
 
     match name {
+        "server_container_log_issues" => {
+            let hours = number(args, "hours").map(|n| (n as i64).to_string());
+            let container = optional_text(args, "container");
+            let examples = number(args, "examples").map(|n| (n as i64).to_string());
+            render(
+                ask_log_reader(
+                    app,
+                    &format!(
+                        "/v1/container-log-issues{}",
+                        query(&[
+                            ("hours", hours),
+                            ("container", container),
+                            ("examples", examples)
+                        ])
+                    ),
+                )
+                .await,
+                true,
+            )
+        }
         "crime_buster_status" => render(get("/v1/status".into()).await, false),
         "crime_buster_list_incidents" => {
             let state = optional_text(args, "state");

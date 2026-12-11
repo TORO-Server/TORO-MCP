@@ -25,6 +25,11 @@ pub struct Config {
     /// 無ければ、管理用のツールは出さない。コネクタには、共有の秘密ではなく、利用者のトークンをそのまま渡す
     /// (コネクタが、auth に尋ねて、Admin かを確かめる)
     pub crime_buster_url: Option<String>,
+    /// ログ集計コンポーネント (TORO-LogReader) の URL。内部のネットワークのみ。末尾の / は無い。
+    /// 無ければ、ログのツールは使えない
+    pub log_reader_url: Option<String>,
+    /// ログ集計コンポーネントへ渡す共有秘密。コンポーネントの LOG_READER_SECRET と同じ値。空なら付けない
+    pub log_reader_key: Option<String>,
     /// 管理用のツールを使える Discord のロールの ID
     pub admin_roles: Vec<String>,
 
@@ -51,6 +56,11 @@ fn connector_url_from(get: impl Fn(&str) -> Option<String>) -> Option<String> {
 
 /// 管理用のツールを使える Discord のロールの ID を決める。`ADMIN_ROLE_IDS` (カンマ区切り) を読む。
 /// 既定の値は持たない。未設定か空なら空の一覧になり、管理用のツールは誰にも出さない (起動は続け、匿名と Wiki のツールだけが使える)
+/// ログ集計コンポーネントの URL を決める。`LOG_READER_URL` を読む
+fn log_reader_url_from(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    get("LOG_READER_URL").filter(|value| !value.is_empty())
+}
+
 fn admin_roles_from(get: impl Fn(&str) -> Option<String>) -> Vec<String> {
     get("ADMIN_ROLE_IDS")
         .unwrap_or_default()
@@ -59,6 +69,9 @@ fn admin_roles_from(get: impl Fn(&str) -> Option<String>) -> Vec<String> {
         .filter(|role| !role.is_empty())
         .collect()
 }
+
+/// ログ集計コンポーネントとの共有秘密を読む環境変数の名前
+const LOG_READER_ENV_NAME: &str = concat!("LOG_READER_", "SECRET");
 
 impl Config {
     /// Cookie 付きのリクエストを受けてよい送り元か (auth と、指定の Origin)
@@ -71,6 +84,7 @@ impl Config {
             .ok_or_else(|| "missing environment variables: AUTH_INTERNAL_URL".to_string())?
             .trim_end_matches('/')
             .to_string();
+        let shared = optional(LOG_READER_ENV_NAME);
         Ok(Self {
             port: or_default("PORT", "8080")
                 .parse()
@@ -89,6 +103,9 @@ impl Config {
             api_internal_url: trimmed("API_INTERNAL_URL", "http://toro-api:8080"),
             crime_buster_url: connector_url_from(|name| std::env::var(name).ok())
                 .map(|url| url.trim_end_matches('/').to_string()),
+            log_reader_url: log_reader_url_from(|name| std::env::var(name).ok())
+                .map(|url| url.trim_end_matches('/').to_string()),
+            log_reader_key: shared,
             admin_roles: admin_roles_from(|name| std::env::var(name).ok()),
             body_read_timeout_secs: 30,
         })
@@ -97,7 +114,7 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
-    use super::{admin_roles_from, connector_url_from};
+    use super::{admin_roles_from, connector_url_from, log_reader_url_from};
     use std::collections::HashMap;
 
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -134,6 +151,14 @@ mod tests {
             "http://crime-buster:8090",
         )]));
         assert_eq!(url, None);
+    }
+
+    #[test]
+    fn log_reader_url_uses_its_own_name() {
+        let url = log_reader_url_from(env_of(&[("LOG_READER_URL", "http://toro-log-reader:8095")]));
+        assert_eq!(url.as_deref(), Some("http://toro-log-reader:8095"));
+        assert_eq!(log_reader_url_from(env_of(&[])), None);
+        assert_eq!(log_reader_url_from(env_of(&[("LOG_READER_URL", "")])), None);
     }
 
     #[test]

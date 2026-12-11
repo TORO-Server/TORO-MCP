@@ -30,7 +30,7 @@ async fn admin_tools_are_listed_only_for_admins() {
     assert_eq!(tool_names(&server, None).await.len(), 7);
     assert_eq!(tool_names(&server, Some(&editor)).await.len(), 7);
     let names = tool_names(&server, Some(&admin)).await;
-    assert_eq!(names.len(), 22);
+    assert_eq!(names.len(), 23);
     assert!(names.contains(&"crime_buster_rollback".to_string()));
     assert!(names.contains(&"discord_call_tool".to_string()));
 
@@ -52,7 +52,7 @@ async fn admin_tools_are_listed_only_for_admins() {
         .json()
         .await
         .unwrap();
-    assert_eq!(body["tools"].as_array().unwrap().len(), 22);
+    assert_eq!(body["tools"].as_array().unwrap().len(), 23);
     let body: Value = server.get("/").await.json().await.unwrap();
     assert_eq!(body["tools"].as_array().unwrap().len(), 7);
 }
@@ -152,7 +152,7 @@ async fn oauth_tokens_need_the_mcp_scope_for_admin_tools() {
         let token = token_with_scope(scope);
         assert_eq!(
             tool_names(&server, Some(&token)).await.len(),
-            22,
+            23,
             "{scope:?}"
         );
         let (text, is_error) = server
@@ -166,7 +166,7 @@ async fn oauth_tokens_need_the_mcp_scope_for_admin_tools() {
         "id": "42", "username": "admin1", "can_edit": true,
         "purpose": "ai_connector", "roles": [ADMIN_ROLE], "roles_source": "live",
     }));
-    assert_eq!(tool_names(&server, Some(&personal)).await.len(), 22);
+    assert_eq!(tool_names(&server, Some(&personal)).await.len(), 23);
 }
 
 #[tokio::test]
