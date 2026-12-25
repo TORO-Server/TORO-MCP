@@ -378,6 +378,8 @@ pub async fn start_with(customize: impl FnOnce(&mut Config)) -> TestServer {
         auth_introspect_secret: None,
         api_internal_url: start_fake_api(api.clone()).await,
         crime_buster_url: Some(start_fake_crime_buster(crime_buster.clone()).await),
+        log_reader_url: None,
+        log_reader_key: None,
         admin_roles: vec![ADMIN_ROLE.into()],
         body_read_timeout_secs: 30,
     };

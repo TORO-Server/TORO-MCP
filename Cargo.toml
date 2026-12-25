@@ -1,6 +1,6 @@
 [package]
 name = "toro-mcp"
-version = "2.3.2"
+version = "2.4.0"
 edition = "2024"
 description = "TORO Server の AI コネクタ (Remote MCP サーバー)"
 publish = false
