@@ -4,7 +4,7 @@
 #
 # musl で静的にリンクして scratch に載せる。CA 証明書はバイナリに埋め込んである (webpki-roots)
 
-FROM rust:1.100-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS compile
+FROM rust:1.100-alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS compile
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
 # 依存だけを先にビルドして、ソースだけを変えたときのビルドを速くする
