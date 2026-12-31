@@ -16,7 +16,7 @@ use crate::App;
 use crate::util::encode_uri_component;
 
 /// 管理用のツールの名前 (定義は assets/mcp/tools_admin.json)
-pub const TOOLS: [&str; 16] = [
+pub const TOOLS: [&str; 17] = [
     "server_container_log_issues",
     "crime_buster_status",
     "crime_buster_list_incidents",
@@ -31,6 +31,7 @@ pub const TOOLS: [&str; 16] = [
     "crime_buster_kick_player",
     "crime_buster_map_screenshot",
     "crime_buster_get_screenshot",
+    "crime_buster_execute_command",
     "discord_search_tools",
     "discord_call_tool",
 ];
@@ -163,6 +164,25 @@ fn render(reply: Result<Reply, String>, untrusted: bool) -> Value {
         Ok(Reply::Png(png)) => image_result(&png, "画像"),
         Err(message) => failure(&message),
     }
+}
+
+/// コンソールのコマンドを送れる先 (定義は assets/mcp/tools_admin.json の target の enum)
+const CONSOLE_TARGETS: [&str; 2] = ["paper", "velocity"];
+
+/// `/v1/console` の応答を、ツールの結果にする。`ok` が true なら `response` を加工せずそのまま返し、
+/// そうでなければコネクタの `error` を失敗として返す
+fn console_result(body: &Value) -> Value {
+    if body["ok"].as_bool() == Some(true) {
+        return match body["response"].as_str() {
+            Some(response) => success(response),
+            None => failure("コネクタの応答に response がありません"),
+        };
+    }
+    failure(
+        body["error"]
+            .as_str()
+            .unwrap_or("コネクタがエラーを返しました"),
+    )
 }
 
 fn optional_text(args: &Value, name: &str) -> Option<String> {
@@ -349,6 +369,26 @@ pub async fn call(app: &App, name: &str, args: &Value, who: &Caller<'_>) -> Valu
             match get(format!("/v1/screenshots/{job}")).await {
                 Ok(Reply::Png(png)) => image_result(&png, &format!("BlueMap (job {job})")),
                 other => render(other, false),
+            }
+        }
+        "crime_buster_execute_command" => {
+            let target = arg(args, "target");
+            if !CONSOLE_TARGETS.contains(&target) {
+                return failure("target が正しくありません (paper か velocity)");
+            }
+            let command = arg(args, "command");
+            if command.is_empty() {
+                return failure("command が要ります (先頭の / は付けない)");
+            }
+            match post(
+                "/v1/console".into(),
+                json!({ "target": target, "command": command }),
+            )
+            .await
+            {
+                Ok(Reply::Json(body)) => console_result(&body),
+                Ok(Reply::Png(_)) => failure("コンソールの応答ではない応答でした"),
+                Err(message) => failure(&message),
             }
         }
         "discord_search_tools" => {
