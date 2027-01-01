@@ -153,6 +153,18 @@
     }
   },
   {
+    "name": "crime_buster_execute_command",
+    "description": "TORO サーバーのコンポーネント (Paper または Velocity) のコンソールでコマンドを 1 つ実行し、返ってきた応答をそのまま (加工せずに) 返します。実行は記録に残ります。コマンドの内容によっては、サーバーに取り消せない変更が入ります。Admin 以上のみ。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "string", "enum": ["paper", "velocity"], "description": "コマンドを受けるサーバーのコンポーネント (paper = Minecraft のサーバー本体、velocity = プロキシ)" },
+        "command": { "type": "string", "description": "実行するコマンドの行 (先頭に / を付けない。例: list)" }
+      },
+      "required": ["target", "command"]
+    }
+  },
+  {
     "name": "discord_search_tools",
     "description": "TORO の Discord ボットで呼べる Discord のツールを探します (許可したものだけが出ます。読むことと、投稿・タグ付けです)。Admin 以上のみ。",
     "inputSchema": {

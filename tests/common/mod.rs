@@ -322,6 +322,21 @@ async fn start_fake_crime_buster(state: Arc<FakeCrimeBuster>) -> String {
                 )
                     .into_response();
             }
+            if path == "/v1/console" {
+                let command = call.body["command"].as_str().unwrap_or("");
+                if command == "boom" {
+                    return json_response(
+                        502,
+                        json!({ "ok": false, "error": "console unavailable" }),
+                    );
+                }
+                // 前後の空白・改行・色コードもそのまま返ってくるかを見るため、わざと整えない
+                let response = format!(
+                    "  echo:{}:{command}\n§6done  \n",
+                    call.body["target"].as_str().unwrap_or("")
+                );
+                return json_response(200, json!({ "ok": true, "response": response }));
+            }
             if path == "/v1/status" {
                 return json_response(200, json!({ "mode": "review", "pending": 2 }));
             }

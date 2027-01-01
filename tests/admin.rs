@@ -30,7 +30,7 @@ async fn admin_tools_are_listed_only_for_admins() {
     assert_eq!(tool_names(&server, None).await.len(), 7);
     assert_eq!(tool_names(&server, Some(&editor)).await.len(), 7);
     let names = tool_names(&server, Some(&admin)).await;
-    assert_eq!(names.len(), 23);
+    assert_eq!(names.len(), 24);
     assert!(names.contains(&"crime_buster_rollback".to_string()));
     assert!(names.contains(&"discord_call_tool".to_string()));
 
@@ -52,7 +52,7 @@ async fn admin_tools_are_listed_only_for_admins() {
         .json()
         .await
         .unwrap();
-    assert_eq!(body["tools"].as_array().unwrap().len(), 23);
+    assert_eq!(body["tools"].as_array().unwrap().len(), 24);
     let body: Value = server.get("/").await.json().await.unwrap();
     assert_eq!(body["tools"].as_array().unwrap().len(), 7);
 }
@@ -96,11 +96,12 @@ async fn non_admins_are_refused_and_nothing_reaches_the_crime_buster() {
             "crime_buster_rollback",
             "discord_call_tool",
             "crime_buster_kick_player",
+            "crime_buster_execute_command",
         ] {
             let (text, is_error) = server
                 .tool(
                     name,
-                    json!({ "id": "a1", "player": "x", "tool": "discord_create_message" }),
+                    json!({ "id": "a1", "player": "x", "tool": "discord_create_message", "target": "paper", "command": "list" }),
                     bearer,
                 )
                 .await;
@@ -133,11 +134,12 @@ async fn oauth_tokens_need_the_mcp_scope_for_admin_tools() {
             "crime_buster_status",
             "crime_buster_rollback",
             "discord_call_tool",
+            "crime_buster_execute_command",
         ] {
             let (text, is_error) = server
                 .tool(
                     name,
-                    json!({ "id": "a1", "tool": "discord_create_message" }),
+                    json!({ "id": "a1", "tool": "discord_create_message", "target": "paper", "command": "list" }),
                     Some(&token),
                 )
                 .await;
@@ -152,7 +154,7 @@ async fn oauth_tokens_need_the_mcp_scope_for_admin_tools() {
         let token = token_with_scope(scope);
         assert_eq!(
             tool_names(&server, Some(&token)).await.len(),
-            23,
+            24,
             "{scope:?}"
         );
         let (text, is_error) = server
@@ -166,7 +168,7 @@ async fn oauth_tokens_need_the_mcp_scope_for_admin_tools() {
         "id": "42", "username": "admin1", "can_edit": true,
         "purpose": "ai_connector", "roles": [ADMIN_ROLE], "roles_source": "live",
     }));
-    assert_eq!(tool_names(&server, Some(&personal)).await.len(), 23);
+    assert_eq!(tool_names(&server, Some(&personal)).await.len(), 24);
 }
 
 #[tokio::test]
@@ -564,4 +566,79 @@ async fn roles_that_auth_did_not_confirm_are_not_trusted() {
         assert!(is_error);
     }
     assert!(server.crime_buster.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn console_commands_are_forwarded_and_the_response_is_verbatim() {
+    let server = start().await;
+    let admin = server.admin_token();
+    for target in ["paper", "velocity"] {
+        let (text, is_error) = server
+            .tool(
+                "crime_buster_execute_command",
+                json!({ "target": target, "command": "say  hi" }),
+                Some(&admin),
+            )
+            .await;
+        assert!(!is_error, "{text}");
+        // 先頭・末尾の空白、改行、色コードも含め、受け取ったまま。注意書きなどは付かない
+        assert_eq!(text, format!("  echo:{target}:say  hi\n§6done  \n"));
+        let calls = server.crime_buster.calls.lock().unwrap();
+        let last = calls.last().unwrap();
+        assert_eq!(
+            (last.method.as_str(), last.target.as_str()),
+            ("POST", "/v1/console")
+        );
+        assert_eq!(last.body, json!({ "target": target, "command": "say  hi" }));
+        assert_eq!(last.authorization, format!("Bearer {admin}"));
+    }
+}
+
+#[tokio::test]
+async fn console_arguments_are_checked_and_errors_are_shown_as_text() {
+    let server = start().await;
+    let admin = server.admin_token();
+    for args in [
+        json!({ "command": "list" }),
+        json!({ "target": "", "command": "list" }),
+        json!({ "target": "main", "command": "list" }),
+        json!({ "target": "Paper", "command": "list" }),
+        json!({ "target": 1, "command": "list" }),
+        json!({ "target": "paper" }),
+        json!({ "target": "paper", "command": "" }),
+        json!({ "target": "paper", "command": 5 }),
+    ] {
+        let (text, is_error) = server
+            .tool("crime_buster_execute_command", args.clone(), Some(&admin))
+            .await;
+        assert!(is_error, "{args}: {text}");
+    }
+    assert!(server.crime_buster.calls.lock().unwrap().is_empty());
+
+    // コネクタのエラーは、その文のまま失敗として返る
+    let (text, is_error) = server
+        .tool(
+            "crime_buster_execute_command",
+            json!({ "target": "paper", "command": "boom" }),
+            Some(&admin),
+        )
+        .await;
+    assert!(is_error);
+    assert!(
+        text.contains("console unavailable") && text.contains("502"),
+        "{text}"
+    );
+
+    // コネクタが落ちている
+    let server = start_with(|cfg| cfg.crime_buster_url = Some("http://127.0.0.1:9".into())).await;
+    let admin = server.admin_token();
+    let (text, is_error) = server
+        .tool(
+            "crime_buster_execute_command",
+            json!({ "target": "paper", "command": "list" }),
+            Some(&admin),
+        )
+        .await;
+    assert!(is_error);
+    assert!(text.contains("つなげません"), "{text}");
 }
